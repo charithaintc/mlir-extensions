@@ -18,19 +18,16 @@ module @gemm attributes {gpu.container_module} {
       %x_block_offset = arith.muli %block_x, %c8 : index
       %y_block_offset = arith.muli %block_y, %c16 : index
 
-      // %a_tdesc = xegpu.create_nd_tdesc %a[%x_block_offset, 0] : memref<256x256xf16> -> !xegpu.tensor_desc<8x16xf16, #xegpu.block_tdesc_attr<memory_space = global>>
-      // %b_tdesc = xegpu.create_nd_tdesc %b[0, %y_block_offset] : memref<256x256xf16> -> !xegpu.tensor_desc<16x16xf16, #xegpu.block_tdesc_attr<memory_space = global>>
       %c_tdesc = xegpu.create_nd_tdesc %c[%x_block_offset, %y_block_offset] : memref<256x256xf32> -> !xegpu.tensor_desc<8x16xf32, #xegpu.block_tdesc_attr<memory_space = global>>
       %c_init_value = xegpu.load_nd %c_tdesc : !xegpu.tensor_desc<8x16xf32, #xegpu.block_tdesc_attr<memory_space = global>> -> vector<8xf32>
 
       %r = scf.for %k = %c0 to %c256 step %c16 iter_args(%arg_c = %c_init_value) -> ( vector<8xf32>) {
+        // TODO: There is issue with update_nd_offset. To avoid it, we use create_nd_tdesc here.
         %a_tdesc_new = xegpu.create_nd_tdesc %a[%x_block_offset, %k] : memref<256x256xf16> -> !xegpu.tensor_desc<8x16xf16, #xegpu.block_tdesc_attr<memory_space = global>>
         %b_tdesc_new = xegpu.create_nd_tdesc %b[%k, %y_block_offset] : memref<256x256xf16> -> !xegpu.tensor_desc<16x16xf16, #xegpu.block_tdesc_attr<memory_space = global>>
         %a_val = xegpu.load_nd %a_tdesc_new : !xegpu.tensor_desc<8x16xf16, #xegpu.block_tdesc_attr<memory_space = global>> -> vector<8xf16>
         %b_val = xegpu.load_nd %b_tdesc_new : !xegpu.tensor_desc<16x16xf16, #xegpu.block_tdesc_attr<memory_space = global>> -> vector<16xf16>
         %dpas = xegpu.dpas %a_val, %b_val, %arg_c : vector<8xf16>, vector<16xf16>, vector<8xf32> -> vector<8xf32>
-        // %a_tdesc_new = xegpu.update_nd_offset %arg_a, [0, %c16] : !xegpu.tensor_desc<8x16xf16, #xegpu.block_tdesc_attr<memory_space = global>>
-        // %b_tdesc_new = xegpu.update_nd_offset %arg_b, [%c16, 0] : !xegpu.tensor_desc<16x16xf16, #xegpu.block_tdesc_attr<memory_space = global>>
         scf.yield %dpas : vector<8xf32>
       }
       xegpu.store_nd %r, %c_tdesc <{l1_hint = #xegpu.cache_hint<write_back>, l2_hint = #xegpu.cache_hint<uncached>}>: vector<8xf32>, !xegpu.tensor_desc<8x16xf32, #xegpu.block_tdesc_attr<memory_space = global>>
@@ -102,38 +99,38 @@ module @gemm attributes {gpu.container_module} {
     %cf_upper = arith.constant 0.5 : f32
     // Use one of the two options to initialize the A matrix
     // Option 1: intialize matrix A ; A[i, j] = j
-    scf.for %i = %c0 to %c256 step %c1 {
-      scf.for %j = %c0 to %c256 step %c1 {
-        %t = index.castu %j : index to i16
-        %val = arith.uitofp %t : i16 to f16
-        memref.store %val, %A[%i, %j] : memref<256x256xf16>
-        // memref.store %c1_f16, %A[%i, %j] : memref<256x256xf16>
-        // memref.store %c2_f16, %B[%i, %j] : memref<256x256xf16>
-      }
-    }
+    // scf.for %i = %c0 to %c256 step %c1 {
+    //   scf.for %j = %c0 to %c256 step %c1 {
+    //     %t = index.castu %j : index to i16
+    //     %val = arith.uitofp %t : i16 to f16
+    //     memref.store %val, %A[%i, %j] : memref<256x256xf16>
+    //     // memref.store %c1_f16, %A[%i, %j] : memref<256x256xf16>
+    //     // memref.store %c2_f16, %B[%i, %j] : memref<256x256xf16>
+    //   }
+    // }
     // Option 2:  convert the memref to 1D and fill with random values in (-0.5, 0.5)
-    // %A_random = memref.cast %A : memref<256x256xf16> to memref<*xf16>
-    // call @fillResource1DRandomF16(%A_random, %cf_lower, %cf_upper, %c_gen_int) : (memref<*xf16>, f32, f32, i1) -> ()
+    %A_random = memref.cast %A : memref<256x256xf16> to memref<*xf16>
+    call @fillResource1DRandomF16(%A_random, %cf_lower, %cf_upper, %c_gen_int) : (memref<*xf16>, f32, f32, i1) -> ()
 
 
     // Use one of the two options below to initialize the B matrix
     // Option 1: make matrix B an identity matrix
-    scf.for %i = %c0 to %c256 step %c1 {
-      scf.for %j = %c0 to %c256 step %c1 {
-        %i_i32 = index.castu %i : index to i32
-        %j_i32 = index.castu %j : index to i32
-        %i_j_same = arith.cmpi eq, %i_i32, %j_i32 : i32
+    // scf.for %i = %c0 to %c256 step %c1 {
+    //   scf.for %j = %c0 to %c256 step %c1 {
+    //     %i_i32 = index.castu %i : index to i32
+    //     %j_i32 = index.castu %j : index to i32
+    //     %i_j_same = arith.cmpi eq, %i_i32, %j_i32 : i32
 
-        scf.if %i_j_same {
-          memref.store %cf_1, %B[%i, %j] : memref<256x256xf16>
-        } else {
-          memref.store %cf_0, %B[%i, %j] : memref<256x256xf16>
-        }
-      }
-    }
+    //     scf.if %i_j_same {
+    //       memref.store %cf_1, %B[%i, %j] : memref<256x256xf16>
+    //     } else {
+    //       memref.store %cf_0, %B[%i, %j] : memref<256x256xf16>
+    //     }
+    //   }
+    // }
     // Option 2:  convert the memref to 1D and fill with random values in (-0.5, 0.5)
-    // %B_random = memref.cast %B : memref<256x256xf16> to memref<*xf16>
-    // call @fillResource1DRandomF16(%B_random, %cf_lower, %cf_upper, %c_gen_int) : (memref<*xf16>, f32, f32, i1) -> ()
+    %B_random = memref.cast %B : memref<256x256xf16> to memref<*xf16>
+    call @fillResource1DRandomF16(%B_random, %cf_lower, %cf_upper, %c_gen_int) : (memref<*xf16>, f32, f32, i1) -> ()
 
 
     // intialize matrix C and C_ref ; C[i, j] = 0
@@ -163,11 +160,11 @@ module @gemm attributes {gpu.container_module} {
 
     %C_row_0 = memref.subview %C_ref[0, 0][1, 256][1, 1] : memref<256x256xf32> to memref<1x256xf32, strided<[256, 1], offset:0>>
     %C_row_0_cast = memref.cast %C_row_0 : memref<1x256xf32, strided<[256, 1], offset: 0>> to memref<*xf32>
-    call @printMemrefF32(%C_row_0_cast) : (memref<*xf32>) -> ()
+    // call @printMemrefF32(%C_row_0_cast) : (memref<*xf32>) -> ()
 
     %C_row_0_gpu  = memref.subview %2[0, 0][1, 256][1, 1] : memref<256x256xf32> to memref<1x256xf32, strided<[256, 1], offset:0>>
     %C_row_0_cast_gpu = memref.cast %C_row_0_gpu : memref<1x256xf32, strided<[256, 1], offset: 0>> to memref<*xf32>
-    call @printMemrefF32(%C_row_0_cast_gpu) : (memref<*xf32>) -> ()
+    // call @printMemrefF32(%C_row_0_cast_gpu) : (memref<*xf32>) -> ()
 
     // CHECK: [ALLCLOSE: TRUE]
     call @printAllcloseF32(%cast_C, %cast_C_ref) : (memref<*xf32>, memref<*xf32>) -> ()
@@ -182,62 +179,4 @@ module @gemm attributes {gpu.container_module} {
   func.func private @printAllcloseF16(memref<*xf16>, memref<*xf32>) attributes {llvm.emit_c_interface}
   func.func private @printAllcloseF32(memref<*xf32>, memref<*xf32>) attributes {llvm.emit_c_interface}
   func.func private @fillResource1DRandomF16(memref<*xf16>, f32, f32, i1) attributes {llvm.emit_c_interface}
-
-  // func.func @main() attributes {llvm.emit_c_interface} {
-  //   %c0 = arith.constant 0 : index
-  //   %c1 = arith.constant 1 : index
-  //   %c8 = arith.constant 8 : index
-  //   %c16 = arith.constant 16 : index
-  //   %c256 = arith.constant 256 : index
-  //   %c11_f32 = arith.constant 11.11 : f16
-
-  //   %A = memref.alloc() : memref<256x256xf16>
-  //   scf.for %i = %c0 to %c256 step %c1 {
-  //     scf.for %j = %c0 to %c256 step %c1 {
-  //       %row_idx = arith.index_cast %i : index to i32
-  //       %row = arith.sitofp %row_idx : i32 to f16
-  //       memref.store %row, %A[%i, %j] : memref<256x256xf16>
-  //     }
-  //   }
-  //   %B = memref.alloc() : memref<256x256xf16>
-  //   scf.for %i = %c0 to %c256 step %c1 {
-  //     scf.for %j = %c0 to %c256 step %c1 {
-  //       %col_idx = arith.index_cast %j : index to i32
-  //       %col = arith.sitofp %col_idx : i32 to f16
-  //       memref.store %col, %B[%i, %j] : memref<256x256xf16>
-  //     }
-  //   }
-
-  //   %C = memref.alloc() : memref<256x256xf32>
-  //   %c0_f16 = arith.constant 0.0 : f32
-  //   scf.for %i = %c0 to %c256 step %c1 {
-  //     scf.for %j = %c0 to %c256 step %c1 {
-  //       memref.store %c0_f16, %C[%i, %j] : memref<256x256xf32>
-  //     }
-  //   }
-
-  //   %C_res = call @test(%A, %B, %C) : (memref<256x256xf16>, memref<256x256xf16>, memref<256x256xf32>) -> memref<256x256xf32>
-  //   %C_res_cast = memref.cast %C_res : memref<256x256xf32> to memref<*xf32>
-  //   // %A_cast = memref.cast %A : memref<256x256xf16> to memref<*xf16>
-  //   // call @printMemrefF16(%A_cast) : (memref<*xf16>) -> ()
-  //   // %B_cast = memref.cast %B : memref<256x256xf16> to memref<*xf16>
-  //   // call @printMemrefF16(%B_cast) : (memref<*xf16>) -> ()
-
-  //   call @printMemrefF32(%C_res_cast) : (memref<*xf32>) -> ()
-  //   // CHECK: Unranked Memref base@ = 0x{{[0-9a-f]+}}
-  //   // CHECK-NEXT: [0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0]
-  //   // CHECK-NEXT: [0,   16,   32,   48,   64,   80,   96,   112,   128,   144,   160,   176,   192,   208,   224,   240]
-  //   // CHECK-NEXT: [0,   32,   64,   96,   128,   160,   192,   224,   256,   288,   320,   352,   384,   416,   448,   480]
-  //   // CHECK-NEXT: [0,   48,   96,   144,   192,   240,   288,   336,   384,   432,   480,   528,   576,   624,   672,   720]
-  //   // CHECK-NEXT: [0,   64,   128,   192,   256,   320,   384,   448,   512,   576,   640,   704,   768,   832,   896,   960]
-  //   // CHECK-NEXT: [0,   80,   160,   240,   320,   400,   480,   560,   640,   720,   800,   880,   960,   1040,   1120,   1200]
-  //   // CHECK-NEXT: [0,   96,   192,   288,   384,   480,   576,   672,   768,   864,   960,   1056,   1152,   1248,   1344,   1440]
-  //   // CHECK-NEXT: [0,   112,   224,   336,   448,   560,   672,   784,   896,   1008,   1120,   1232,   1344,   1456,   1568,   1680]
-
-
-  //   memref.dealloc %A : memref<256x256xf16>
-  //   return
-  // }
-  // func.func private @printMemrefF32(%ptr : memref<*xf32>)
-  // func.func private @printMemrefF16(%ptr : memref<*xf16>) attributes {llvm.emit_c_interface}
 }
