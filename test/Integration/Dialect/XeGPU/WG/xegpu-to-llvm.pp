@@ -6,7 +6,7 @@ builtin.module(
       cse
       lower-affine
       cse
-	    xegpu-blocking
+      xegpu-blocking
       canonicalize
       cse
       xegpu-propagate-layout
@@ -19,7 +19,7 @@ builtin.module(
       convert-xegpu-to-xevm
       convert-gpu-to-llvm-spv{use-64bit-index=true}
       convert-xevm-to-llvm
-	    cse
+      cse
     )
     reconcile-unrealized-casts
     convert-vector-to-scf
