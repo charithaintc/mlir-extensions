@@ -40,6 +40,7 @@ module @gemm attributes {gpu.container_module} {
       %c0 = arith.constant 0 : index
       %c1 = arith.constant 1 : index
       %c32 = arith.constant 32 : index
+      %c64 = arith.constant 64 : index
       %c256 = arith.constant 256 : index
       %c4096 = arith.constant 4096 : index
       %block_id_x = gpu.block_id x
@@ -180,7 +181,7 @@ module @gemm attributes {gpu.container_module} {
 
     %C_row_0_gpu  = memref.subview %2[0, 0][1, 4096][1, 1] : memref<4096x4096xf32> to memref<1x4096xf32, strided<[4096, 1], offset:0>>
     %C_row_0_cast_gpu = memref.cast %C_row_0_gpu : memref<1x4096xf32, strided<[4096, 1], offset: 0>> to memref<*xf32>
-    // call @printMemrefF16(%C_row_0_cast_gpu) : (memref<*xf16>) -> ()
+    // call @printMemrefF32(%C_row_0_cast_gpu) : (memref<*xf32>) -> ()
 
     // CHECK: [ALLCLOSE: TRUE]
     call @printAllcloseF32(%cast_C, %cast_C_ref) : (memref<*xf32>, memref<*xf32>) -> ()
