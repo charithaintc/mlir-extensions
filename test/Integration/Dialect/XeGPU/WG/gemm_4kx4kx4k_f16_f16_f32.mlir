@@ -53,7 +53,7 @@ module @gemm attributes {gpu.container_module} {
       %c_init_value = xegpu.load_nd %c_tdesc : !xegpu.tensor_desc<256x256xf32, #c> -> vector<256x256xf32>
       %a_tdesc = xegpu.create_nd_tdesc %A[%m, %c0] : memref<4096x4096xf16> -> !xegpu.tensor_desc<256x32xf16, #a>
       %b_tdesc = xegpu.create_nd_tdesc %B[%c0, %n] : memref<4096x4096xf16> -> !xegpu.tensor_desc<32x256xf16, #b>
-      // Prefetch A 2 times.
+      // Prefetch A 3 times.
       %a_prefetch_tdesc = xegpu.create_nd_tdesc %A[%m, %c0] : memref<4096x4096xf16> -> !xegpu.tensor_desc<256x32xf16, #a_prefetch>
       xegpu.prefetch_nd %a_prefetch_tdesc : !xegpu.tensor_desc<256x32xf16, #a_prefetch>
       %a_prefetch_tdesc_2 = xegpu.update_nd_offset %a_prefetch_tdesc, [%c0, %c32] : !xegpu.tensor_desc<256x32xf16, #a_prefetch>
@@ -61,7 +61,7 @@ module @gemm attributes {gpu.container_module} {
       %a_prefetch_tdesc_3 = xegpu.update_nd_offset %a_prefetch_tdesc_2, [%c0, %c32] : !xegpu.tensor_desc<256x32xf16, #a_prefetch>
       xegpu.prefetch_nd %a_prefetch_tdesc_3 : !xegpu.tensor_desc<256x32xf16, #a_prefetch>
       %a_prefetch_tdesc_4 = xegpu.update_nd_offset %a_prefetch_tdesc_3, [%c0, %c32] : !xegpu.tensor_desc<256x32xf16, #a_prefetch>
-      // Prefetch B 2 times.
+      // Prefetch B 3 times.
       %b_prefetch_tdesc = xegpu.create_nd_tdesc %B[%c0, %n] : memref<4096x4096xf16> -> !xegpu.tensor_desc<32x256xf16, #b_prefetch>
       xegpu.prefetch_nd %b_prefetch_tdesc : !xegpu.tensor_desc<32x256xf16, #b_prefetch>
       %b_prefetch_tdesc_2 = xegpu.update_nd_offset %b_prefetch_tdesc, [%c32, %c0] : !xegpu.tensor_desc<32x256xf16, #b_prefetch>
