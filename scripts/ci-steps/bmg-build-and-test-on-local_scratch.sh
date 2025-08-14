@@ -33,7 +33,7 @@ git apply ../build_tools/patches/*.patch
 
 # Currently, IMEX has tests that rely on both upstream SYCL and IMEX internal runtimes. This is the reason for having both IMEX_ENABLE_SYCL_RUNTIME and MLIR_ENABLE_SYCL_RUNNER
 cd ${BUILD_HOME}
-./scripts/compile.sh -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DIMEX_ENABLE_BMG_TARGET=1 -DIMEX_ENABLE_SYCL_RUNTIME=1 -DIMEX_ENABLE_L0_RUNTIME=1 -DLLVM_LIT_ARGS="-a -j 4 --debug --timeout=1800" -DMLIR_ENABLE_SYCL_RUNNER=1 -DLEVEL_ZERO_DIR=${CONDA_PREFIX}
+./scripts/compile.sh -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DIMEX_ENABLE_BMG_TARGET=1 -DIMEX_ENABLE_SYCL_RUNTIME=1 -DIMEX_ENABLE_L0_RUNTIME=1 -DLLVM_LIT_ARGS="-a -j 4 --time-tests --debug --timeout=1800" -DMLIR_ENABLE_SYCL_RUNNER=1 -DLEVEL_ZERO_DIR=${CONDA_PREFIX}
 cmake --build build --target check-imex | tee ${GITHUB_WORKSPACE}/tests.txt
 
 #cd ${BUILD_HOME}
