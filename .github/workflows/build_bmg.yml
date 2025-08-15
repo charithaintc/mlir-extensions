@@ -12,7 +12,7 @@ on:
 env:
   NPROCS_LIMIT_LINK: 8
   SRUN: ${HOME}/srun.sh
-  BUILD_HOME: /home/local_scratch/imex
+
 
 jobs:
   build:
@@ -29,7 +29,7 @@ jobs:
 
       - name: Build and test everything
         run: |
-          ${{ env.SRUN }} --partition=b580 --time=0:30:00 -- scripts/ci-steps/bmg-build-and-test-on-local_scratch.sh
+          ${{ env.SRUN }} --partition=b580 --time=01:00:00 -- scripts/ci-steps/bmg-build-and-test-on-local_scratch.sh
 
       - name: Upload tests.txt
         if: ${{ always() }}

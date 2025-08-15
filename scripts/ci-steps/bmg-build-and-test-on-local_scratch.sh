@@ -2,8 +2,10 @@
 
 set -ex -o pipefail
 
-mkdir -p ${BUILD_HOME}
-cp -r * ${BUILD_HOME}
+#mkdir -p ${BUILD_HOME}
+#cp -r * ${BUILD_HOME}
+export BUILD_HOME=${GITHUB_WORKSPACE}
+ls ${BUILD_HOME}
 
 #rm -rf ${HOME}/intel
 #cd ${BUILD_HOME}
@@ -11,14 +13,16 @@ cp -r * ${BUILD_HOME}
 #sh ./intel-deep-learning-essentials-2025.1.1.25_offline.sh -a --silent --eula accept --install-dir ${BUILD_HOME}/oneapi2025.1 --log-dir ${BUILD_HOME}/oneapi-log
 #source ${BUILD_HOME}/oneapi2025.1/setvars.sh
 
-cd ${BUILD_HOME}
+# use this place for conda installation and launch
+cd /scratch/silee2/actions-runner 
 curl -sSLO https://github.com/conda-forge/miniforge/releases/download/25.3.0-3/Miniforge3-25.3.0-3-Linux-x86_64.sh
-sh ./Miniforge3-25.3.0-3-Linux-x86_64.sh -b -p ${BUILD_HOME}/miniforge -u
-source ${BUILD_HOME}/miniforge/bin/activate
+sh ./Miniforge3-25.3.0-3-Linux-x86_64.sh -b -p ./miniforge -u
+source ./miniforge/bin/activate
 conda install -y -c conda-forge pkgconfig level-zero level-zero-devel
+pip install psutil
+
 source /swtools/intel-gpu/intel_gpu_vars.sh
 source /swtools/intel/2025.1/oneapi-vars.sh
-pip install psutil
 
 cd ${BUILD_HOME}
 git clone https://github.com/llvm/llvm-project
@@ -29,7 +33,7 @@ git apply ../build_tools/patches/*.patch
 
 # Currently, IMEX has tests that rely on both upstream SYCL and IMEX internal runtimes. This is the reason for having both IMEX_ENABLE_SYCL_RUNTIME and MLIR_ENABLE_SYCL_RUNNER
 cd ${BUILD_HOME}
-./scripts/compile.sh -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DIMEX_ENABLE_BMG_TARGET=1 -DIMEX_ENABLE_SYCL_RUNTIME=1 -DIMEX_ENABLE_L0_RUNTIME=1 -DLLVM_LIT_ARGS="-a -j 4 --debug --timeout=1800" -DMLIR_ENABLE_SYCL_RUNNER=1 -DLEVEL_ZERO_DIR=${CONDA_PREFIX}
+./scripts/compile.sh -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DIMEX_ENABLE_BMG_TARGET=1 -DIMEX_ENABLE_SYCL_RUNTIME=1 -DIMEX_ENABLE_L0_RUNTIME=1 -DLLVM_LIT_ARGS="-a -j 4 --time-tests --debug --timeout=1800" -DMLIR_ENABLE_SYCL_RUNNER=1 -DLEVEL_ZERO_DIR=${CONDA_PREFIX}
 cmake --build build --target check-imex | tee ${GITHUB_WORKSPACE}/tests.txt
 
 #cd ${BUILD_HOME}

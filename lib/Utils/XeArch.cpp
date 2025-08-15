@@ -17,6 +17,13 @@
 
 namespace imex {
 
+static int getInMemoryBitWidth(int elemTyBitWidth) {
+  if (elemTyBitWidth == 19)
+    return 32; // TF32 is stored in 32 bits;
+  // TODO: add support for other loosely packed types
+  return elemTyBitWidth;
+}
+
 /// Checks Given A,B, C, D Matrix Data types to HW supported configs and
 /// verifies HW restrictions for supported combinations.
 mlir::LogicalResult XePVCuArch::checkSupportedDpasTypes(mlir::Operation *op,
@@ -258,7 +265,7 @@ mlir::LogicalResult XeuArchInterface::isLegalDpasOp(mlir::Operation *op) {
 
 mlir::LogicalResult XeuArchInterface::verify2dBlockRestriction(
     mlir::Operation *op, int width, int height, int array_len,
-    int elemTyByteWidth, bool transpose, bool vnni,
+    int elemTyBitWidth, bool transpose, bool vnni,
     LoadStore2DConfig configParams, bool isLoad) {
 
   if (!llvm::isPowerOf2_32(array_len))
@@ -271,15 +278,15 @@ mlir::LogicalResult XeuArchInterface::verify2dBlockRestriction(
 
   if ((width < configParams.blockWidth.min ||
        width > configParams.blockWidth.max ||
-       (width * elemTyByteWidth) % 4 != 0))
+       (width * getInMemoryBitWidth(elemTyBitWidth) / 8) % 4 != 0))
     return op->emitOpError()
            << "Invalid width size for 2D block load.  "
            << "The specification expects the value to "
            << "be in range [" << configParams.blockWidth.min << ", "
            << configParams.blockWidth.max << "], and "
            << "the total data size (width * elemTyBytes) to be multiple of 4. "
-           << "Given width: " << width
-           << " and data size: " << width * elemTyByteWidth;
+           << "Given width: " << width << " and data size: "
+           << width * getInMemoryBitWidth(elemTyBitWidth) / 8;
 
   if (height < configParams.blockHeight.min ||
       height > configParams.blockHeight.max)
@@ -288,7 +295,8 @@ mlir::LogicalResult XeuArchInterface::verify2dBlockRestriction(
                              << "be in range [" << configParams.blockHeight.min
                              << ", " << configParams.blockHeight.max << "].";
 
-  int GRFSize = width * height * array_len * elemTyByteWidth;
+  int GRFSize =
+      width * height * array_len * getInMemoryBitWidth(elemTyBitWidth) / 8;
   int supportedSize =
       isLoad ? configParams.GRFDataSize.load : configParams.GRFDataSize.store;
 
@@ -306,12 +314,11 @@ mlir::LogicalResult XeuArchInterface::isLegalLoad2dOp(mlir::Operation *op) {
 
   if (auto loadOp = llvm::dyn_cast<mlir::xegpu::LoadNdOp>(op)) {
     auto tdescTy = loadOp.getTensorDescType();
+    auto elemTyBitWidth = tdescTy.getElementTypeBitWidth();
 
     // TODO: need more thinking on SLM
     if (tdescTy.getMemorySpace() == mlir::xegpu::MemorySpace::SLM)
       return mlir::success();
-
-    int elementSize = loadOp.getTensorDescType().getElementTypeBitWidth();
 
     LoadStore2DConfig loadParams;
     bool vnni = loadOp.getPacked().value_or(false);
@@ -325,17 +332,16 @@ mlir::LogicalResult XeuArchInterface::isLegalLoad2dOp(mlir::Operation *op) {
     }
 
     mlir::FailureOr<LoadStore2DConfig> configParams =
-        this->get2DLoadConfig(op, elementSize, vnni, transpose);
+        this->get2DLoadConfig(op, elemTyBitWidth, vnni, transpose);
     if (mlir::succeeded(configParams)) {
 
       auto width = tdescTy.getShape()[1];
       auto height = tdescTy.getShape()[0];
       auto array_len = tdescTy.getArrayLength();
-      auto elemTyByteWidth =
-          tdescTy.getElementType().getIntOrFloatBitWidth() / 8;
+      auto elemTyBitWidth = tdescTy.getElementType().getIntOrFloatBitWidth();
 
       return verify2dBlockRestriction(op, width, height, array_len,
-                                      elemTyByteWidth, transpose, vnni,
+                                      elemTyBitWidth, transpose, vnni,
                                       *configParams);
     } else {
       return loadOp->emitOpError("Invalid 2d block load parameters!\n");
@@ -348,7 +354,7 @@ mlir::LogicalResult XeuArchInterface::isLegalStore2dOp(mlir::Operation *op) {
 
   if (auto storeOp = llvm::dyn_cast<mlir::xegpu::StoreNdOp>(op)) {
     auto tdescTy = storeOp.getTensorDescType();
-    int elementSize = tdescTy.getElementTypeBitWidth();
+    auto elemTyBitWidth = tdescTy.getElementTypeBitWidth();
 
     // TODO: need more thinking on SLM
     if (tdescTy.getMemorySpace() == mlir::xegpu::MemorySpace::SLM)
@@ -359,22 +365,20 @@ mlir::LogicalResult XeuArchInterface::isLegalStore2dOp(mlir::Operation *op) {
     bool transpose = false;
 
     mlir::FailureOr<LoadStore2DConfig> configParams =
-        this->get2DStoreConfig(elementSize);
+        this->get2DStoreConfig(elemTyBitWidth);
     if (mlir::succeeded(configParams)) {
 
       auto width = tdescTy.getShape()[1];
       auto height = tdescTy.getShape()[0];
       auto array_len = tdescTy.getArrayLength();
-      auto elemTyByteWidth =
-          tdescTy.getElementType().getIntOrFloatBitWidth() / 8;
 
       return verify2dBlockRestriction(op, width, height, array_len,
-                                      elemTyByteWidth, transpose, vnni,
+                                      elemTyBitWidth, transpose, vnni,
                                       *configParams, false);
     } else {
       return storeOp->emitOpError()
              << "unsupported data sizes for 2d block store. "
-             << "Given element data size: d" << elementSize;
+             << "Given element data size: d" << elemTyBitWidth;
     }
   }
 
@@ -385,21 +389,18 @@ mlir::LogicalResult XeuArchInterface::isLegalPrefetch2dOp(mlir::Operation *op) {
 
   if (auto prefetchOp = llvm::dyn_cast<mlir::xegpu::PrefetchNdOp>(op)) {
     auto tdescTy = prefetchOp.getTensorDescType();
-
-    int elementSize = prefetchOp.getTensorDescType().getElementTypeBitWidth();
+    auto elemTyBitWidth = tdescTy.getElementTypeBitWidth();
 
     mlir::FailureOr<LoadStore2DConfig> configParams =
-        this->get2DPrefetchConfig(op, elementSize);
+        this->get2DPrefetchConfig(op, elemTyBitWidth);
     if (mlir::succeeded(configParams)) {
 
       auto width = tdescTy.getShape()[1];
       auto height = tdescTy.getShape()[0];
       auto array_len = tdescTy.getArrayLength();
-      auto elemTyByteWidth =
-          tdescTy.getElementType().getIntOrFloatBitWidth() / 8;
 
       return verify2dPrefetchRestriction(op, width, height, array_len,
-                                         elemTyByteWidth, *configParams);
+                                         elemTyBitWidth, *configParams);
     } else {
       return prefetchOp->emitOpError()
              << "Invalid 2d block load parameters for prefetch operation!\n";
